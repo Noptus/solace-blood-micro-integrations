@@ -1,0 +1,27 @@
+base:
+- template:_images/ubuntu-24.04
+vmType: vz
+cpus: 3
+memory: 4GiB
+disk: 16GiB
+mounts: []
+ssh:
+  loadDotSSHPubKeys: false
+containerd:
+  system: false
+  user: false
+portForwards:
+- guestPort: 56551
+  hostPort: 56551
+  hostIP: "127.0.0.1"
+- guestPortRange: [1,65535]
+  ignore: true
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y --no-install-recommends docker.io
+    systemctl enable --now docker

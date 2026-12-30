@@ -1,0 +1,42 @@
+{
+  "machine": "arm64",
+  "macos": "27.3.1",
+  "chip": "Apple M4",
+  "memory": "17179869184",
+  "blood": "blood 0.0.28 (#43475fb3, store vintage #b6a0044a)",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "java": "openjdk version \"25.0.2\" 2026-01-20\nOpenJDK Runtime Environment Homebrew (build 25.0.2)\nOpenJDK 64-Bit Server VM Homebrew (build 25.0.2, mixed mode, sharing)",
+  "java_flags": [
+    "-Xms64m",
+    "-Xmx512m",
+    "-Duser.language=en",
+    "-Duser.country=US"
+  ],
+  "python": "3.14.4",
+  "processor": "3.3.0",
+  "framework": "4.4.1",
+  "manifest": "5148a94b8d36eed4d1caa8e6a38a6a0f985d4b780550d83d81738aee72180895",
+  "started_utc": "2026-12-30T16:28:39Z",
+  "params": {
+    "verify_only": false,
+    "forks": 4,
+    "warm": 2500,
+    "ms": 1500,
+    "samples": 4096,
+    "out": "results"
+  },
+  "executables": {
+    "work/bin/transform": {
+      "size": 334854,
+      "sha256": "721be72aeead8f4e38853b44e841a4051613864aae9d0ad75de9cabe51b70b18"
+    },
+    "work/target/release/mi-transform": {
+      "size": 604848,
+      "sha256": "578ebb6c09f0feb2b398b4e4be9280a37fbd4209562017762bd1b8d3b04d8e7d"
+    },
+    "work/classes/Transform.class": {
+      "size": 11380,
+      "sha256": "35120ef8f361b893e790d5b6a43c4d310ed0601360a37f9de559e187c5b819a9"
+    }
+  }
+}

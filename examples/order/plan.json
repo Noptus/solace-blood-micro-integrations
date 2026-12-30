@@ -1,0 +1,15 @@
+[
+  {"source":"mi/orders/@headers.tenant/@payload.order.shipTo.country/@payload.order.id","target":"topic","op":"topic","arg":""},
+  {"source":"headers.traceId","target":"headers.correlationId","op":"copy","arg":""},
+  {"source":"headers.eventId","target":"headers.eventId","op":"copy","arg":""},
+  {"source":"payload.order.shipTo.country","target":"headers.region","op":"copy","arg":""},
+  {"source":"headers.tenant","target":"headers.tenant","op":"copy","arg":""},
+  {"source":"payload.order.id","target":"payload.orderId","op":"copy","arg":""},
+  {"source":"payload.order.buyer.name","target":"payload.customer.name","op":"trim","arg":""},
+  {"source":"payload.order.buyer.loyalty","target":"payload.customer.loyalty","op":"copy","arg":""},
+  {"source":"payload.order.currency","target":"payload.currency","op":"copy","arg":""},
+  {"source":"payload.order.totalCents","target":"payload.totalCents","op":"copy","arg":""},
+  {"source":"payload.order.lines","target":"payload.lineCount","op":"count","arg":""},
+  {"source":"payload.order.lines","target":"payload.units","op":"sum","arg":"qty"},
+  {"source":"payload.order.lines","target":"payload.skus","op":"pluck","arg":"sku"}
+]

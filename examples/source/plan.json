@@ -1,0 +1,13 @@
+[
+  {"source":"mi/telemetry/@headers.site/@payload.device.id/@payload.measurements.0.kind","target":"topic","op":"topic","arg":""},
+  {"source":"headers.traceId","target":"headers.correlationId","op":"copy","arg":""},
+  {"source":"headers.file","target":"headers.sourceFile","op":"copy","arg":""},
+  {"source":"headers.site","target":"headers.site","op":"copy","arg":""},
+  {"source":"payload.device.id","target":"payload.sensor","op":"copy","arg":""},
+  {"source":"payload.timestamp","target":"payload.observedAt","op":"copy","arg":""},
+  {"source":"payload.measurements.0.kind","target":"payload.primary.kind","op":"copy","arg":""},
+  {"source":"payload.measurements.0.value","target":"payload.primary.value","op":"copy","arg":""},
+  {"source":"payload.measurements","target":"payload.channels","op":"pluck","arg":"kind"},
+  {"source":"payload.measurements","target":"payload.readings","op":"copy","arg":""},
+  {"source":"payload.device.tags","target":"payload.tags","op":"copy","arg":""}
+]

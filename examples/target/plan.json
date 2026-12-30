@@ -1,0 +1,14 @@
+[
+  {"source":"mi/upsert/@headers.tenant/Order_Summary__c/@payload.orderId","target":"topic","op":"topic","arg":""},
+  {"source":"headers.correlationId","target":"headers.correlationId","op":"copy","arg":""},
+  {"source":"headers.eventId","target":"headers.idempotencyKey","op":"copy","arg":""},
+  {"source":"payload.orderId","target":"headers.externalId","op":"copy","arg":""},
+  {"source":"headers.tenant","target":"headers.tenant","op":"copy","arg":""},
+  {"source":"payload.customer.name","target":"payload.Customer_Name__c","op":"copy","arg":""},
+  {"source":"payload.totalCents","target":"payload.Total_Cents__c","op":"copy","arg":""},
+  {"source":"payload.currency","target":"payload.Currency_Code__c","op":"copy","arg":""},
+  {"source":"payload.units","target":"payload.Unit_Count__c","op":"copy","arg":""},
+  {"source":"payload.skus.0","target":"payload.First_SKU__c","op":"copy","arg":""},
+  {"source":"headers.region","target":"payload.Region__c","op":"copy","arg":""},
+  {"source":"payload.customer.loyalty","target":"payload.Loyalty__c","op":"copy","arg":""}
+]

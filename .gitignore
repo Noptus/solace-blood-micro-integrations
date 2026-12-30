@@ -1,0 +1,12 @@
+work/
+outputs/
+__pycache__/
+.blood/
+.DS_Store
+*.class
+*.pyc
+rust/target/
+tools/
+*.log
+.env
+node_modules/

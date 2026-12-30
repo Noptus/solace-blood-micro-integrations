@@ -1,0 +1,10 @@
+// The browser passes a packaged single-line plan, then one UTF-8 event.
+// This entry has no filesystem, network, environment or clock capabilities.
+pub fn main() needs { std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let rows = std.sys.Stdio.read_all_bytes(131072)?.to_str()?.lines()
+    if rows.len() != 2 { fail std.Malformed { at: 0 } }
+    let plan = compile_plan(rows[0])?
+    let answer = apply(plan, rows[1])?
+    std.sys.Stdio.write_out(answer)?
+}

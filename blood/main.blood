@@ -1,0 +1,251 @@
+namespace transform
+
+// Plans are trusted, ordered mappings. Adjacent fields share their output object.
+// Compiling the JSON punctuation once avoids allocating a second DOM for each event.
+@derive(std.Json)
+struct Rule { source: str, target: str, op: str, arg: str }
+
+@derive(Copy)
+enum Action { CopyField, Trim, Count, Pluck, Sum, Topic, Segment }
+struct Part { literal: str, path: Vec<str> }
+struct Step {
+    path: Vec<str>, action: Action, arg: str, parts: Vec<Part>,
+    before: str, after: str
+}
+
+fn compile_plan(text: str) -> Vec<Step> fails { std.json.Bad, std.Malformed } {
+    let rules = std.json.decode<Vec<Rule>>(text)?
+    let plan = Vec.with_capacity<Step>(rules.len())
+    let previous = Vec.new<str>()
+    for r in rules {
+        let act = if r.op == "copy" { Action.CopyField }
+            else if r.op == "trim" { Action.Trim }
+            else if r.op == "pluck" { Action.Pluck }
+            else if r.op == "count" { Action.Count }
+            else if r.op == "sum" { Action.Sum }
+            else if r.op == "topic" { Action.Topic }
+            else { fail std.Malformed { at: plan.len() } }
+        let parts = Vec.new<Part>()
+        if r.op == "topic" {
+            for seg in r.source.split("/") {
+                if seg.starts_with("@") {
+                    parts.push(Part { literal: "", path: seg.replace("@", "").split(".") })
+                } else {
+                    parts.push(Part { literal: seg.clone(), path: Vec.new<str>() })
+                }
+            }
+        }
+        let target = r.target.split(".")
+        let same: u64 = 0
+        while same + 1 < previous.len() && same + 1 < target.len() && previous[same] == target[same] {
+            same += 1
+        }
+        let before = ""
+        if previous.is_empty() { before.push("{") }
+        else {
+            for _ in (same + 1)..previous.len() { before.push("}") }
+            before.push(",")
+        }
+        for i in same..target.len() {
+            before.push(std.json.encode(target[i]))
+            before.push(":")
+            if i + 1 < target.len() { before.push("{") }
+        }
+        let after = ""
+        if plan.len() + 1 == rules.len() {
+            for _ in 0..target.len() { after.push("}") }
+        }
+        previous = move target
+        plan.push(Step { path: r.source.split("."), action: act, arg: r.arg.clone(),
+                         parts: move parts, before: move before, after: move after })
+    }
+    plan
+}
+
+fn unsigned(text: str) -> u64 fails { std.NotFound } {
+    let result: Option<u64> = try std.num.parse_u64(text)
+    match result { .Some(n) => n, .None => fail std.NotFound {} }
+}
+
+// Walk by reference. Projection and reduction visit each array only for that action.
+fn field(v: std.json.Value, path: [str], action: Action, arg: str) -> str fails { std.NotFound } {
+    if path.len() > 0 {
+        match v {
+            .Object { keys, values } => {
+                for i in 0..keys.len() {
+                    if keys.get(i) == path[0] { return field(values.get(i), path[1..], action, arg)? }
+                }
+                fail std.NotFound {}
+            },
+            .List { items } => {
+                let idx = unsigned(path[0])?
+                if idx >= items.len() { fail std.NotFound {} }
+                return field(items.get(idx), path[1..], action, arg)?
+            },
+            _ => fail std.NotFound {},
+        }
+    }
+    match action {
+        .CopyField => std.json.encode(v),
+        .Trim => match v {
+            .Str { value } => std.json.encode(value.trim()),
+            _ => fail std.NotFound {},
+        },
+        .Segment => match v {
+            .Str { value } => value.clone(),
+            _ => fail std.NotFound {},
+        },
+        .Count => match v {
+            .List { items } => std.json.encode(items.len()),
+            _ => fail std.NotFound {},
+        },
+        .Pluck => match v {
+            .List { items } => {
+                let out = "["
+                for i in 0..items.len() {
+                    if i != 0 { out.push(",") }
+                    out.push(std.json.encode(items.get(i).get(arg)?))
+                }
+                out.push("]")
+                move out
+            },
+            _ => fail std.NotFound {},
+        },
+        .Sum => match v {
+            .List { items } => {
+                let total: u64 = 0
+                for i in 0..items.len() {
+                    match items.get(i).get(arg)? {
+                        .Number { value } => {
+                            let qty = unsigned(value.text)?
+                            if qty > std.u64.MAX - total { fail std.NotFound {} }
+                            total += qty
+                        },
+                        _ => fail std.NotFound {},
+                    }
+                }
+                std.json.encode(total)
+            },
+            _ => fail std.NotFound {},
+        },
+        .Topic => fail std.NotFound {},
+    }
+}
+
+fn apply(plan: [Step], line: str) -> str fails { std.json.Bad, std.NotFound } {
+    let source = std.json.decode<std.json.Value>(line)?
+    let out = ""
+    for r in plan {
+        out.push(r.before)
+        if r.parts.is_empty() { out.push(field(source, r.path, r.action, r.arg)?) }
+        else {
+            let topic = ""
+            for part in r.parts {
+                if !topic.is_empty() { topic.push("/") }
+                if part.path.is_empty() { topic.push(part.literal) }
+                else { topic.push(field(source, part.path, .Segment, "")?) }
+            }
+            out.push(std.json.encode(topic))
+        }
+        out.push(r.after)
+    }
+    move out
+}
+
+fn emit(plan: [Step], bytes: [u8]) needs { std.sys.Stdio }
+    fails { std.Malformed, std.json.Bad, std.NotFound, std.sys.IoError } {
+    let line = std.text.from_utf8_slice(bytes)?
+    let s = apply(plan, line)?
+    s.push("\n")
+    std.sys.Stdio.write_out(s)?
+}
+
+// JSONL stream: a UTF-8 code point or a message can span multiple reads.
+fn stream(plan: [Step]) needs { std.sys.Stdio }
+    fails { std.Malformed, std.json.Bad, std.NotFound, std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    let pending = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        let at: u64 = 0
+        while at < input.len() {
+            let end = std.bytes.find_byte(input, at, input.len(), '\n')
+            pending.push_bytes(input.view_of()[at..end])
+            if end < input.len() {
+                emit(plan, pending)?
+                pending.clear()
+            }
+            at = end + 1
+        }
+        input.clear()
+    }
+    if !pending.is_empty() { emit(plan, pending)? }
+}
+
+struct Window { n: u64, ns: u64, check: u64 }
+
+fn window(plan: [Step], rows: [str], duration: u64) -> Window needs { std.sys.Clock }
+    fails { std.json.Bad, std.NotFound } {
+    let n: u64 = 0
+    let check: u64 = 0
+    let start = std.sys.Clock.now()
+    loop {
+        for _ in 0..64 {
+            let out = apply(plan, rows[n % rows.len()])?
+            check += out.len() + out.byte(out.len() / 2).to_u64()
+            n += 1
+        }
+        let ns = std.sys.Clock.now() - start
+        if ns >= duration { return Window { n, ns, check } }
+    }
+}
+
+@derive(std.Json)
+struct Observation { n: u64, ns: u64, check: u64, warm: u64, times: Vec<u64>, guard: u64 }
+
+fn bench(plan: [Step], rows: [str], warm_ms: u64, measure_ms: u64, samples: u64) -> Observation
+    needs { std.sys.Clock } fails { std.json.Bad, std.NotFound } {
+    let warmup = window(plan, rows, warm_ms * 1000000)?
+    let w = window(plan, rows, measure_ms * 1000000)?
+    let times = Vec.with_capacity<u64>(samples)
+    let guard: u64 = 0
+    for i in 0..samples {
+        let k = i % rows.len()
+        let start = std.sys.Clock.now()
+        let out = apply(plan, rows[k])?
+        times.push(std.sys.Clock.now() - start)
+        guard += out.len() + out.byte(out.len()/2).to_u64()
+    }
+    Observation { n: w.n, ns: w.ns, check: w.check, warm: warmup.n, times: move times, guard }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad, std.NotFound } {
+    let a = std.os.args()
+    if a.len() != 1 && a.len() != 5 { fail std.Malformed { at: 0 } }
+    let plan = compile_plan(std.sys.Fs.read_text(a[0])?)?
+    if a.len() == 1 { stream(plan)? }
+    else {
+        let rows = std.sys.Fs.read_text(a[1])?.lines()
+        if rows.len() == 0 { fail std.Malformed { at: 0 } }
+        let r = bench(plan, rows, std.num.parse_u64(a[2])?, std.num.parse_u64(a[3])?, std.num.parse_u64(a[4])?)?
+        std.sys.Stdio.write_out(std.json.encode(r))?
+    }
+}
+
+test "topic and nested numeric reduction" {
+    let plan = compile_plan(r#"[{"source":"mi/@headers.tenant/@payload.lines.0.sku","target":"topic","op":"topic","arg":""},{"source":"payload.lines","target":"payload.order.units","op":"sum","arg":"qty"}]"#)?
+    let out = apply(plan, r#"{"headers":{"tenant":"blue"},"payload":{"lines":[{"sku":"A","qty":2},{"sku":"B","qty":3}]}}"#)?
+    assert out == r#"{"topic":"mi/blue/A","payload":{"order":{"units":5}}}"#
+}
+
+test "missing keys, malformed JSON and unknown operations fail" {
+    let plan = compile_plan(r#"[{"source":"v.0","target":"out","op":"copy","arg":""}]"#)?
+    let absent: Option<str> = try apply(plan, "{}")
+    let empty: Option<str> = try apply(plan, r#"{"v":[]}"#)
+    let invalid: Option<str> = try apply(plan, "{")
+    let unknown: Option<Vec<Step>> = try compile_plan(r#"[{"source":"a","target":"b","op":"unknown","arg":""}]"#)
+    assert absent.is_none()
+    assert empty.is_none()
+    assert invalid.is_none()
+    assert unknown.is_none()
+}

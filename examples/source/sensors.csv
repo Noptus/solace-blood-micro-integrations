@@ -1,0 +1,10 @@
+trace,site,device,tags,timestamp,kind,value,unit
+sample-000000,yul,rack-10,cold-chain|aisle-1,1767225600,temperature,178,deciC
+sample-000000,yul,rack-10,cold-chain|aisle-1,1767225600,humidity,39,pct
+sample-000000,yul,rack-10,cold-chain|aisle-1,1767225600,power,105,W
+sample-000001,fra,rack-11,cold-chain|aisle-2,1767225601,temperature,179,deciC
+sample-000001,fra,rack-11,cold-chain|aisle-2,1767225601,humidity,40,pct
+sample-000002,sfo,rack-12,cold-chain|aisle-3,1767225602,temperature,180,deciC
+sample-000003,sin,rack-13,cold-chain|aisle-4,1767225603,temperature,181,deciC
+sample-000003,sin,rack-13,cold-chain|aisle-4,1767225603,humidity,42,pct
+sample-000003,sin,rack-13,cold-chain|aisle-4,1767225603,power,108,W

@@ -1,0 +1,12 @@
+[
+  {"source":"mi/salesforce/@headers.tenant/@payload.ChangeEventHeader.entityName/@payload.ChangeEventHeader.changeType","target":"topic","op":"topic","arg":""},
+  {"source":"headers.traceId","target":"headers.correlationId","op":"copy","arg":""},
+  {"source":"headers.replayId","target":"headers.replayId","op":"copy","arg":""},
+  {"source":"payload.ChangeEventHeader.transactionKey","target":"headers.transaction","op":"copy","arg":""},
+  {"source":"payload.ChangeEventHeader.recordIds","target":"payload.account.ids","op":"copy","arg":""},
+  {"source":"payload.Name","target":"payload.account.name","op":"trim","arg":""},
+  {"source":"payload.BillingCountry","target":"payload.account.country","op":"copy","arg":""},
+  {"source":"payload.ChangeEventHeader.changeType","target":"payload.change","op":"copy","arg":""},
+  {"source":"payload.ChangeEventHeader.changedFields","target":"payload.fields","op":"copy","arg":""},
+  {"source":"payload.ChangeEventHeader.recordIds","target":"payload.records","op":"count","arg":""}
+]
