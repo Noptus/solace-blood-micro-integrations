@@ -1,41 +1,52 @@
 """Exercise two temporary queues on a local PubSub+ broker; fail on mismatches and timeouts."""
-import argparse, gzip, json, os, statistics, subprocess, time
+import argparse, gzip, hashlib, json, os, platform, statistics, time
 from pathlib import Path
 import bench
-from bench import cmd, pct, write_csv, BASE, DATA
+from bench import pct, write_csv, BASE, DATA
+from transport import exercise
+from corpus import main as generate
 
 ENGINES=bench.ENGINES
 CASES=list(bench.COUNTS)
 
-def run_trial(engine,case,port,count):
-    prime=4096
-    args=bench.JAVA+[f"-Dprime={prime}","BrokerLoop",str(port),str(DATA/f"{case}.jsonl"),
-           str(DATA/f"{case}.expected"),str(count)]+cmd(engine,case)
-    p=subprocess.run(args,capture_output=True,text=True,timeout=180)
-    if p.returncode:
-        raise RuntimeError(f"Broker trial failed ({engine}, {case}): {p.stderr[-2000:]}\n{p.stdout[-800:]}")
-    lines=[json.loads(line[8:]) for line in p.stdout.splitlines() if line.startswith("MEASURE ")]
-    assert [l["batch"] for l in lines]==[1,32]
-    assert [l["n"] for l in lines]==[count,count*4]
-    return lines
+def metadata(opts):
+    def sha(p):
+        return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    files=["work/native/blood-mi","work/native/rust-mi","work/native/mi-probe",
+           "work/native/lib/libmibus.dylib","work/classes/NativeWorker.class","work/classes/Transform.class"]
+    info=dict(started_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
+              chip=bench.run(["sysctl","-n","machdep.cpu.brand_string"]),
+              macos=platform.mac_ver()[0],arch=platform.machine(),
+              sdk="Solace C API 10.0.0",sdk_sha256=sha("work/csdk/sdk.pkg"),
+              json_c=bench.run(["pkg-config","--modversion","json-c"]),
+              compiler=bench.run(["clang","--version"]).splitlines()[0],
+              java=bench.run(["java","-version"]).splitlines()[0],blood=bench.run(["blood","--version"]),
+              rust=bench.run(["rustc","-V"]),java_flags=bench.JAVA[1:]+["--enable-native-access=ALL-UNNAMED"],
+              harness="Solace C API, separate producer/observer and MI processes",
+              forks=opts.forks,prime=4096,warm=[256,128],messages=[opts.count,opts.count*4],
+              binary_sha256={f:sha(f) for f in files},
+              corpus={name:{ext:sha(DATA/f"{name}.{ext}") for ext in ["json","jsonl","expected"]} for name in CASES})
+    (bench.RESULTS/"broker-environment.json").write_text(json.dumps(info,indent=2)+"\n")
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=56551)
     parser.add_argument("--count",type=int,default=256,help="Single-message count per trial. Batch-32 sends 4 times this number.")
     parser.add_argument("--forks",type=int,default=4)
-    parser.add_argument("--out",default="results")
+    parser.add_argument("--out",default="work/rerun")
     opts=parser.parse_args()
     assert opts.count>=32 and opts.count%32==0
     bench.RESULTS=Path(opts.out)
     bench.RESULTS.mkdir(exist_ok=True,parents=True)
+    generate()
+    metadata(opts)
     records=[]
     with gzip.open(bench.RESULTS/"broker-samples.ndjson.gz","wt") as raw:
         for i in range(opts.forks):
             for j,case in enumerate(CASES):
                 for engine in bench.order(i+2*j):
                     print(time.strftime("%H:%M:%S"), i+1,case,engine,flush=True)
-                    for r in run_trial(engine,case,opts.port,opts.count):
+                    for r in exercise(engine,case,opts.port,opts.count):
                         assert r["acks"]==2*r["n"] and len(r["times"])==r["n"]
                         tag=dict(fork=i+1,case=case,engine=engine)
                         raw.write(json.dumps({**tag,**r})+"\n")

@@ -38,10 +38,8 @@ def via_broker(case,events):
     with tempfile.TemporaryDirectory(dir=BASE/"work") as tmp:
         path=Path(tmp)/"input.jsonl"
         path.write_text("".join(wire(msg)+"\n" for msg in events))
-        folder=EXAMPLES/case
-        reply=subprocess.run(["java","-Xmx256m","BrokerLoop$Demo",path,folder/"output.jsonl",folder/"plan.json"],
-            text=True,stdout=subprocess.PIPE,timeout=60,check=True)
-    return [json.loads(row[10:]) for row in reply.stdout.splitlines() if row.startswith("DELIVERED ")]
+        from transport import exercise
+        return exercise("blood",case,custom=path)
 
 def request(event):
     """Path relative to a versioned Salesforce REST API root. The custom object is fictional."""

@@ -1,0 +1,61 @@
+{
+  "started_utc": "2026-12-30T20:18:27Z",
+  "chip": "Apple M4",
+  "macos": "27.3.1",
+  "arch": "arm64",
+  "sdk": "Solace C API 10.0.0",
+  "sdk_sha256": "0b427c2821feeacf4ebd5bc3f73516ae120dce5c89e044f30f79f2ebedc212c3",
+  "json_c": "0.19",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "java": "openjdk version \"25.0.2\" 2026-01-20",
+  "blood": "blood 0.0.28 (#43475fb3, store vintage #b6a0044a)",
+  "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "java_flags": [
+    "-Xms64m",
+    "-Xmx512m",
+    "-Duser.language=en",
+    "-Duser.country=US",
+    "--enable-native-access=ALL-UNNAMED"
+  ],
+  "harness": "Solace C API, separate producer/observer and MI processes",
+  "forks": 4,
+  "prime": 4096,
+  "warm": [
+    256,
+    128
+  ],
+  "messages": [
+    256,
+    1024
+  ],
+  "binary_sha256": {
+    "work/native/blood-mi": "872d0d03ad1a2787263afd7ccdc24d52fe701bdb239292c55b7d047b7f1d461d",
+    "work/native/rust-mi": "7cb96f14ee5a2baffc4083ca1b61fa4b62806d87f39fc2e02e3af137c0e55b66",
+    "work/native/mi-probe": "392c203c605b7da3a37f6ec496e634f224d3303eaf004cb86129141e4ca69e64",
+    "work/native/lib/libmibus.dylib": "0e8b1396efea532d7eda1947c974a4a999e70221e9b78b4c35e0bed4229d8a4a",
+    "work/classes/NativeWorker.class": "4e38c049603a6880d69a54453ef197d3f0f4a72c84faabff83e06e620fc9775b",
+    "work/classes/Transform.class": "35120ef8f361b893e790d5b6a43c4d310ed0601360a37f9de559e187c5b819a9"
+  },
+  "corpus": {
+    "salesforce": {
+      "json": "f825c841b1e26c9c1cae68d58ab7b7e9bfc2672b9c4577c84cb98bc212566edb",
+      "jsonl": "7a285d552020c32766ae268c03ef98e8654706b19ffdd515614b59a1bab5930c",
+      "expected": "6926bfc5aafdf311d2d295cd8eaaac7def29cb5418196475500a37b779e0f64e"
+    },
+    "order": {
+      "json": "14b1627a76fd2a8b5e7cd224465a3a9262c186606e30d719b7b9aa74648e112e",
+      "jsonl": "5a4323a0f82c63c89071ffe9be83e547439fc35b627881ef1bfe8de0fbadbbac",
+      "expected": "f77e3d44008d6a17392f8018f6c5628aa06d89203da26437e89f2a4d5933629e"
+    },
+    "source": {
+      "json": "bf28f6bd8609c4798dae23ecc1dabec36a86545076de178ed1108c8665b584cc",
+      "jsonl": "5f910856df07e415f851ad50dd3b9585a933ffd2f9d45cc91455a2133f765bbd",
+      "expected": "accc2ce234e7c3d2bffd7149b4d756eb8a6bf94d90446dacb5b027077a5e275d"
+    },
+    "target": {
+      "json": "88c1d5a7d4b868515281b211a8f4039c0f609b4ec55e32f888f3eb20baf3fc79",
+      "jsonl": "38ee1e2cfda09ba22a6bac7e63ce70fdd1afae455c02649e21b47b7e8d8cf407",
+      "expected": "11ab7955306bc0d13d68ef35e0d5c4ddf276099ae78d9f24af7db9f7efe0ddcd"
+    }
+  }
+}

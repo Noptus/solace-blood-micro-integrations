@@ -38,8 +38,8 @@
       <div>
         <div class="eyebrow"><span class="dot"></span> Independent proof of concept</div>
         <h1>Solace micro-integrations<br>in <em>Blood</em></h1>
-        <p>Map nested events, rewrite headers and build Solace topics. Run the Blood code in your browser, then compare it with Java and Rust.</p>
-        <a class="text-link" href="#benchmarks">See benchmark results <svg><use href="#arrow"/></svg></a>
+        <p>Run the mapping code in your browser. Then see how a native Blood worker uses the Solace C API to receive, transform and route persistent events.</p>
+        <a class="text-link" href="#benchmarks">Explore native benchmarks <svg><use href="#arrow"/></svg></a>
       </div>
       <img class="diagram" src="flow.svg" alt="Three event sources flow through a Blood transform to a database, a message consumer and an API.">
     </section>
@@ -80,16 +80,30 @@
       </details>
       <div class="note"><span>Local WebAssembly · Synthetic data · No events leave your browser</span><a class="text-link" id="adapter" href="https://github.com/Noptus/solace-blood-micro-integrations/blob/main/scripts/showcase.py">Explore the adapters <svg><use href="#go"/></svg></a></div>
     </section>
-    <section class="block results" id="benchmarks">
+<section class="block results" id="benchmarks">
       <div class="wrap">
-        <div class="eyebrow">Native benchmarks &nbsp; / &nbsp; Apple M4</div>
-        <div class="heading"><h2>Four workers, one mapping plan</h2><a href="https://github.com/Noptus/solace-blood-micro-integrations/tree/main/results" class="text-link">Raw results <svg><use href="#go"/></svg></a></div>
-        <p class="lead" id="finding"></p>
+        <div class="eyebrow">End-to-end benchmarks &nbsp; / &nbsp; Apple M4</div>
+        <div class="heading"><h2>Native Blood on the Solace C API</h2><a href="https://github.com/Noptus/solace-blood-micro-integrations/blob/main/BENCHMARK.md" class="text-link">Full report <svg><use href="#go"/></svg></a></div>
+        <p class="lead">Blood now consumes and publishes persistent messages in one process, without a JVM. All four workers use the same Solace C library. A separate program sends inputs and verifies the returned events.</p>
+        <div class="native-path">
+          <div class="route-steps" aria-label="Native Blood delivery path">
+            <div><svg><use href="#pulse"/></svg><strong>Producer</strong><small>Start timer</small></div>
+            <svg><use href="#arrow"/></svg>
+            <div><svg><use href="#db"/></svg><strong>Input queue</strong><small>Persistent delivery</small></div>
+            <svg><use href="#arrow"/></svg>
+            <div class="core"><svg><use href="#shuffle"/></svg><strong>Blood MI</strong><small>Map and publish</small></div>
+            <svg><use href="#arrow"/></svg>
+            <div><svg><use href="#db"/></svg><strong>Output queue</strong><small>Subscribed to mi/&gt;</small></div>
+            <svg><use href="#arrow"/></svg>
+            <div><svg><use href="#copy"/></svg><strong>Observer</strong><small>Stop timer</small></div>
+          </div>
+          <div class="run-check"><span id="counts"></span><a href="https://github.com/Noptus/solace-blood-micro-integrations/tree/main/native">Native worker code <svg><use href="#go"/></svg></a></div>
+        </div>
         <div class="config">
           <div class="modes" role="group" aria-label="Benchmark mode">
-            <button data-mode="engine" aria-pressed="true">Transform only</button>
             <button data-mode="1" aria-pressed="false">Broker · 1</button>
-            <button data-mode="32" aria-pressed="false">Broker · 32</button>
+            <button data-mode="32" aria-pressed="true">Broker · 32</button>
+            <button data-mode="engine" aria-pressed="false">Transform only</button>
           </div>
           <select id="workload" aria-label="Benchmark workload">
             <option value="salesforce">Salesforce · Account changes</option>
@@ -100,6 +114,13 @@
         </div>
         <div class="chart">
           <div class="caption"><strong id="band"></strong><small id="sample-count"></small></div>
+          <div class="dataset-row" id="broker-controls">
+            <div class="dataset" role="group" aria-label="Transport and run">
+              <button data-series="broker" aria-pressed="true">Native C API</button>
+              <button data-series="jcsmp" aria-pressed="false">Earlier Java bridge</button>
+            </div>
+            <span id="run-label"></span>
+          </div>
           <div class="table-wrap">
             <table aria-label="Benchmark results">
               <thead><tr><th>Worker</th><th class="throughput">Messages/s</th><th>p50</th><th>p99</th><th id="last-col"></th></tr></thead>
@@ -107,8 +128,15 @@
             </table>
           </div>
           <p id="observations" aria-live="polite"></p>
+          <div id="comparison">
+            <strong>Blood across runs</strong>
+            <div><small>Native C API</small><span id="rate-native"></span></div>
+            <div><small>Earlier bridge</small><span id="rate-old"></span></div>
+            <p id="finding"></p>
+          </div>
         </div>
         <p class="footnote" id="method-note"></p>
+        <div class="note"><span>All rates are medians across four runs. Ranges show the lowest and highest run.</span><a href="https://github.com/Noptus/solace-blood-micro-integrations/tree/main/results" class="text-link">Raw results <svg><use href="#go"/></svg></a></div>
       </div>
     </section>
     <section id="method" class="wrap block">
@@ -117,17 +145,17 @@
       <div class="method">
         <div>
           <details open><summary>Inputs and correctness</summary><p>Each workload has 1,024 generated envelopes. We compared the entire UTF-8 output of each worker with an independent Python reference, including field order, types, headers and the destination. The same 4,096 cases passed in WebAssembly.</p></details>
-          <details><summary>Worker comparison</summary><p>Each worker parses a preloaded JSON string, applies a precompiled mapping and serializes the result on one thread. Four fresh processes each warm up for 2.5 seconds and measure throughput for 1.5 seconds. We then time 4,096 calls per process. Reported values are medians across runs.</p><p>The Solace Java worker calls the released 3.3.0 processor’s transform handler with generated SpEL. The Java control uses Jackson directly. Blood precomputes output punctuation and walks a JSON tree. Rust uses ordered serde_json values. These implementation choices affect the ranking.</p></details>
-          <details><summary>Local Solace broker</summary><p>A common Java adapter publishes persistent messages to a temporary queue, invokes the worker over pipes and republishes to its generated topic. A second temporary queue subscribes to <code>mi/&gt;</code>. We check deliveries, user properties, correlation IDs, ordering and publisher confirmations.</p><p>Each batch is sent, transformed and drained before the next batch. The local broker runs in a Linux VM. These figures include adapter overhead and scheduling on this machine. They do not measure broker capacity or a distributed deployment.</p></details>
-          <details><summary>Scope and limitations</summary><p>The browser runs only the Blood mapping. Salesforce change events are decoded fixtures. The source adapter ingests a local CSV. The target previews a PATCH and tests deduplication in SQLite. No live Salesforce requests, connector authentication, schema registry or recovery guarantees are included. Transport adapters sit outside the transform-only timings.</p></details>
+          <details><summary>Transform-only comparison</summary><p>Each worker parses a preloaded JSON string, applies a precompiled mapping and serializes the result on one thread. Four fresh processes each warm up for 2.5 seconds and measure throughput for 1.5 seconds. We then time 4,096 calls per process. Reported values are medians across runs.</p><p>The Solace Java worker calls the released 3.3.0 processor’s transform handler with generated SpEL. The Java control uses Jackson directly. Blood precomputes output punctuation and walks a JSON tree. Rust uses ordered serde_json values. These implementation choices affect the ranking.</p></details>
+          <details><summary>Local Solace broker</summary><p>The worker and observer each own a session and a temporary queue. Blood calls the Solace C transport through its foreign function interface. It acknowledges the original message after the broker confirms its output publication. The observer checks order, payload, topic, user properties and correlation ID.</p><p>In each of four runs, the MI first maps 4,096 events locally and warms up with 384 through the broker. The observer then times 256 individual events and 1,024 events in batches of 32. The MI can process inputs while the producer is still publishing. The earlier Java harness relayed messages through pipes in a different VM run. Both experiments include local storage and scheduling delays.</p></details>
+          <details><summary>Scope and limitations</summary><p>The browser runs only the Blood mapping. Salesforce change events are decoded fixtures. The source adapter ingests a local CSV. The target previews a PATCH and tests deduplication in SQLite. No live Salesforce requests, connector authentication, schema registry or recovery guarantees are included. Timing excludes CSV ingestion, SQLite writes and Salesforce requests. The broker tests include the native transport.</p></details>
         </div>
         <aside>
-          <h3>Run it locally</h3>
-          <p>On Apple Silicon with JDK 25, Python 3.11+ and the command line tools, clone the repo and run the four demos.</p>
-          <pre><code>make bootstrap
-make build
-make showcase
-make bench</code></pre>
+          <h3>Run the native MI</h3>
+          <p>On Apple Silicon, install the command line tools, Python 3.11+, pkgconf, json-c and Lima. Clone the repository and run the four examples with a local broker.</p>
+          <pre><code>make native
+make broker-up
+make broker-showcase
+make broker-down</code></pre>
           <a class="text-link" href="https://github.com/Noptus/solace-blood-micro-integrations#run-locally">Full setup and broker test <svg><use href="#go"/></svg></a>
         </aside>
       </div>

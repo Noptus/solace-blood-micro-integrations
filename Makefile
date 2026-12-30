@@ -1,8 +1,21 @@
 SHELL := /bin/bash
-.PHONY: bootstrap build test showcase bench broker-up broker-showcase broker broker-down audit audit-rerun report web web-test serve offline
+.PHONY: bootstrap native native-check controls broker-check build test showcase bench broker-up broker-showcase broker broker-down audit audit-rerun report web web-test serve offline
 
 bootstrap:
 	bash scripts/bootstrap-mac.sh
+
+native:
+	bash scripts/bootstrap-mac.sh blood
+	bash scripts/native-build.sh
+
+native-check:
+	python3 tests/native.py
+
+controls:
+	bash scripts/controls.sh
+
+broker-check:
+	source scripts/env.sh && python3 scripts/transport.py blood rust solace jackson
 
 build:
 	bash scripts/build.sh

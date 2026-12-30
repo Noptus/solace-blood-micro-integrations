@@ -29,7 +29,7 @@ case "$1" in
     fi
     source scripts/env.sh
     for _ in {1..60}; do
-      if java -Xmx256m -Dprime=1 BrokerLoop 56551 examples/order/input.jsonl examples/order/output.jsonl 32 work/bin/transform examples/order/plan.json >work/smoke-test.log 2>&1; then
+      if python3 scripts/transport.py blood >work/smoke-test.log 2>&1; then
         echo 'Local broker ready on 127.0.0.1 port 56551'
         exit 0
       fi

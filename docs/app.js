@@ -206,23 +206,25 @@ async function initialize() {
   }
 }
 
-let mode="engine";
+let mode="32", series="broker";
 const labels={blood:"Blood",solace:"Solace Java",jackson:"Java · Jackson",rust:"Rust"};
 const workload=byId("workload");
-const rowsFor=(name,kind)=>DATA[kind==="engine"?"engine":"broker"]
+const rowsFor=(name,kind,run)=>DATA[kind==="engine"?"engine":run]
   .filter(row=>row.case===name && (kind==="engine"||row.batch===Number(kind)))
   .sort((a,b)=>b.msg_s-a.msg_s);
 function stat(rows,key) {return rows.find(r=>r.engine===key);}
 function table() {
   const key=workload.value;
-  const native=mode==="engine";
+  const engine=mode==="engine";
   choose("[data-mode]","mode",mode);
-  const rows=rowsFor(key,mode);
-  if(!rows.length) return;
-  const time=(row,q)=>native?row[q+"_us"].toFixed(2)+" µs":row[q+"_ms"].toFixed(2)+" ms";
-  byId("last-col").textContent=native?"Peak RSS":"Throughput range";
-  byId("band").textContent=workloads[key].title+" · "+(native?"one worker":"batch of "+mode);
-  byId("sample-count").textContent=native?"4 runs · 4,096 timed calls per run":"4 runs · "+(mode==="1"?"256":"1,024")+" messages per run";
+  choose("[data-series]","series",series);
+  const rows=rowsFor(key,mode,series);
+  const time=(row,q)=>engine?row[q+"_us"].toFixed(2)+" µs":row[q+"_ms"].toFixed(2)+" ms";
+  byId("broker-controls").hidden=byId("comparison").hidden=engine;
+  byId("run-label").textContent=series==="broker"?"Solace C API 10.0.0 · Two sessions":"Archived JCSMP run · One session";
+  byId("last-col").textContent=engine?"Peak RSS":"Throughput range";
+  byId("band").textContent=workloads[key].title+" · "+(engine?"one worker":"batch of "+mode);
+  byId("sample-count").textContent=engine?"4 runs · 4,096 timed calls per run":"4 runs · "+(mode==="1"?"256":"1,024")+" messages per run";
   const bars=byId("bars");
   bars.replaceChildren();
   for(const row of rows) {
@@ -239,29 +241,31 @@ function table() {
     cell.append(meter);
     add(time(row,"p50"));
     add(time(row,"p99"));
-    add(native ? row.peak_rss_mib.toFixed(1)+" MiB" : fmt(row.low)+"–"+fmt(row.high));
+    add(engine ? row.peak_rss_mib.toFixed(1)+" MiB" : fmt(row.low)+"–"+fmt(row.high));
     bars.append(tr);
   }
   const b=stat(rows,"blood"), s=stat(rows,"solace");
   const ratio=b.msg_s/s.msg_s;
-  byId("observations").textContent="Blood delivered "+ratio.toFixed(2)+"× the Solace Java handler’s median throughput"+(native?" for this transform.":" through the local broker.")+
-    " Blood ranged from "+fmt(b.low)+" to "+fmt(b.high)+" messages/s across four runs.";
-  byId("method-note").textContent=native?
-    "Medians of four fresh processes. p50 and p99 measure a single transform. Peak RSS includes the runtime. WebAssembly, transport and file I/O are excluded.":
-    "Publish to input queue through receipt from the subscribed output queue. Timings include JCSMP, worker pipes, validation and batch waiting. Publisher confirmations are checked after timing.";
+  const runName=engine?"Transform only":series==="broker"?"Native C API":"Earlier Java bridge";
+  byId("observations").textContent=runName+" · Blood reached "+ratio.toFixed(2)+"× the Solace Java worker’s median throughput. "+
+    "Blood ranged from "+fmt(b.low)+" to "+fmt(b.high)+" messages/s.";
+  if (!engine) {
+    const now=stat(rowsFor(key,mode,"broker"),"blood");
+    const old=stat(rowsFor(key,mode,"jcsmp"),"blood");
+    byId("rate-native").textContent=fmt(now.msg_s)+" msg/s";
+    byId("rate-old").textContent=fmt(old.msg_s)+" msg/s";
+    byId("finding").textContent=(now.low<=old.high && old.low<=now.high?"The observed ranges overlap. ":"")+
+      "The sessions, timing and VM run also changed. This comparison cannot isolate the cost of the old bridge.";
+  }
+  byId("method-note").textContent=engine?
+    "Earlier transform-only run. p50 and p99 measure a single call. Peak RSS includes the runtime. WebAssembly, transport and file I/O are excluded.":
+    series==="broker"?
+    "Timed from input preparation to receipt by the observer, including both persistent deliveries. The VM reported storage writes of 10.8 MB/s against its 20 MB/s recommendation. Results include I/O and scheduling delays.":
+    "Earlier run with a shared JCSMP client and a worker subprocess. The Java harness sent the entire batch, relayed it over pipes and then drained the outputs.";
 }
-function findings() {
-  if (!DATA.engine.length) return;
-  const rows=rowsFor("order","engine");
-  const batched=rowsFor("order","32");
-  const ratio=r=>stat(r,"blood").msg_s/stat(r,"solace").msg_s;
-  byId("finding").textContent="For orders with 1 to 32 lines, Blood processed "+fmt(stat(rows,"blood").msg_s)+
-    " messages/s, "+ratio(rows).toFixed(1)+"× the Solace Java handler’s rate."+
-    (batched.length?" With two persistent deliveries in batches of 32, the ratio was "+ratio(batched).toFixed(2)+"×. Broker results varied considerably between runs.":"");
-}
-
+byId("counts").textContent=fmt(DATA.totals.messages)+" timed events · "+fmt(DATA.totals.confirmations)+" publish confirmations";
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;table();});
+document.querySelectorAll("[data-series]").forEach(b=>b.onclick=()=>{series=b.dataset.series;table();});
 workload.onchange=table;
 initialize();
-findings();
 table();

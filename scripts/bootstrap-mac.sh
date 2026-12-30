@@ -5,10 +5,6 @@ cd "$(dirname "$0")/.."
 if [[ "$(uname -sm)" != "Darwin arm64" ]]; then echo "Use Apple Silicon macOS for this bootstrap." >&2; exit 1; fi
 mkdir -p work/{dl,tools/blood,tmp}
 source scripts/env.sh
-if ! "$JAVA_HOME/bin/java" -version 2>&1 | grep -q 'version "25'; then
-  echo "Point JAVA_HOME at a JDK 25 installation." >&2
-  exit 1
-fi
 fetch() {
   local name="$1" url="$2" sha="$3"
   if [[ ! -s "$name" ]]; then curl -fLSs --retry 3 "$url" -o "$name"; fi
@@ -18,6 +14,11 @@ if [[ ! -x work/tools/blood/blood ]]; then
   fetch work/dl/blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz \
     67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1
   tar -xzf work/dl/blood.tgz -C work/tools/blood
+fi
+if [[ "${1:-}" == "blood" ]]; then blood --version; exit 0; fi
+if ! "$JAVA_HOME/bin/java" -version 2>&1 | grep -q 'version "25'; then
+  echo "Point JAVA_HOME at a JDK 25 installation." >&2
+  exit 1
 fi
 if [[ ! -x "$CARGO_HOME/bin/rustc" ]]; then
   fetch work/dl/rustup-init https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init \

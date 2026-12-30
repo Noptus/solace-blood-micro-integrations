@@ -143,9 +143,16 @@ fn window(plan: &[Step], rows: &[&str], duration: Duration) -> Res<(usize, u128,
         }
     }
 }
+#[cfg(feature = "solace")]
+mod broker;
+
 fn main() -> Res<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let plan = compile_plan(&fs::read_to_string(&args[0])?)?;
+    #[cfg(feature = "solace")]
+    if args.get(1).map(String::as_str) == Some("--mi") {
+        return broker::run(&plan, &args[2..]);
+    }
     if args.len() == 1 {
         let mut out = io::stdout().lock();
         for row in io::stdin().lock().lines() {

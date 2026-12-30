@@ -1,0 +1,46 @@
+// Append this entry point to the exact same transform core as the CLI and the web build.
+// No JVM, child transformer or per-message pipe. The transport copies all borrowed spans.
+extern service Bus {
+    fn open(topic: [u8], port: u32) -> i32 = "mi_open"
+    fn receive(mut buffer: [u8]) -> i32 = "mi_receive"
+    fn publish(data: [u8]) -> i32 = "mi_publish"
+    fn finish() -> i32 = "mi_finish"
+}
+
+fn relay(plan: [Step], topic: str, port: u32, limit: u64) needs { Bus }
+    fails { std.Malformed, std.json.Bad, std.NotFound } {
+    let name = std.bytes.Bytes.new()
+    name.push_str(topic)
+    let input = Vec.filled<u8>(131072, 0)
+    let output = std.bytes.Bytes.new()
+    if Bus.open(name.view_of(), port) != 0 { fail std.NotFound {} }
+    for _ in 0..limit {
+        let n = Bus.receive(mut input)
+        if n <= 0 { fail std.NotFound {} }
+        let line = std.text.from_utf8_slice(input[0..n.to_u64()])?
+        let event = apply(plan, line)?
+        output.clear()
+        output.push_str(event)
+        if Bus.publish(output.view_of()) != 0 { fail std.NotFound {} }
+    }
+    if Bus.finish() != 0 { fail std.NotFound {} }
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad, std.NotFound } {
+    let args = std.os.args()
+    if args.len() != 4 && args.len() != 5 { fail std.Malformed { at: 0 } }
+    let plan = compile_plan(std.sys.Fs.read_text(args[0])?)?
+    let port = std.num.parse_u64(args[2])?
+    let limit = std.num.parse_u64(args[3])?
+    if port == 0 || port > 65535 || limit == 0 { fail std.Malformed { at: 2 } }
+    if args.len() == 5 {
+        let rows = std.sys.Fs.read_text(args[4])?.lines()
+        if rows.len() == 0 { fail std.Malformed { at: 4 } }
+        for i in 0..4096 {
+            let warm = apply(plan, rows[i % rows.len()])?
+            if warm.is_empty() { fail std.NotFound {} }
+        }
+    }
+    provide { Bus } { relay(plan, args[1], port.to_u32(), limit)? }
+}

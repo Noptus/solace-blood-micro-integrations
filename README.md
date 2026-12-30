@@ -2,7 +2,7 @@
 
 [**Run the playground**](https://noptus.github.io/solace-blood-micro-integrations/) · [Compare the workers](https://noptus.github.io/solace-blood-micro-integrations/#benchmarks) · [Read the measurements](BENCHMARK.md) · [Open the Blood code](blood/main.blood)
 
-What happens when a micro-integration has to look inside an order, combine line items, remap headers and decide where to publish? This experiment implements the mapping once per worker, then tests the same events in memory and through a local Solace broker.
+The [native Blood worker](native/worker.blood) uses the [Solace C API](https://docs.solace.com/API-Developer-Online-Ref-Documentation/c/index.html) to receive persistent events and publish transformed messages without a JVM. The examples exercise nested JSON, arrays, header mapping and dynamic topic generation. We compare Blood with the Solace Java transform processor, Jackson and Rust on the same local broker.
 
 In the browser, choose **Transformation MI**, change a line quantity and select **Run Blood**. Send the resulting order through **Target MI** to see how the updated value reaches a Salesforce-style request. The page runs the actual Blood mapping in WebAssembly. Events stay in the browser.
 
@@ -31,68 +31,94 @@ Order SO-100001
 
 Salesforce data is synthetic. The example starts after CDC decoding, uses an illustrative custom object and makes no live Salesforce requests. Its PATCH path is relative to the versioned REST API root. See the [Salesforce change event structure](https://developer.salesforce.com/docs/platform/change-data-capture/guide/cdc-message-structure.html) and [external ID upsert reference](https://developer.salesforce.com/docs/platform/api-rest/guide/resources-sobject-upsert-patch.html).
 
-## Benchmark highlights
+## Native broker path
 
-Median **messages per second**, one warm worker on Apple M4. Each call parses JSON, evaluates a mapping and serializes the full result including the destination and mapped headers.
+[Blood MI entry point](native/worker.blood) · [C transport](native/bus.c) · [Independent test client](native/probe.c) · [Benchmark report](BENCHMARK.md)
 
-| Workload | Blood | Solace Java | Java with Jackson | Rust |
+The Blood binary runs a bounded receive, map and publish loop. It links to a local C library built against **Solace C API 10.0.0**. Blood compiles the plan once, performs the mapping in its own process and sets the outbound topic and header values. The C library moves the values between the JSON envelope and Solace message fields. The native Blood demo requires no Java installation.
+
+```text
+Producer & observer process                   Native Blood process
+  publish to bench/in/order ──→ Solace ──→ temporary input queue
+                                             ↓
+                                       Blood apply(plan, event)
+                                             ↓
+  queue subscribed to mi/> ←── Solace ←── publish mapped event
+                                             ↓
+                                       confirm publish, ack input
+```
+
+Both hops use persistent text messages. The worker keeps each input unacknowledged until the broker confirms its corresponding output publication. The two queues are temporary. A process or session failure can lose undelivered data. The demo has no durable recovery or exactly-once guarantee.
+
+## End-to-end results
+
+Median **events per second** through the local broker in batches of 32. Four fresh processes per worker and workload, 1,024 timed messages per run.
+
+| Workload | Blood | Solace Java | Jackson | Rust |
 | --- | ---: | ---: | ---: | ---: |
-| Salesforce | 1,148,069 | 46,269 | 557,111 | 252,894 |
-| Orders | 348,165 | 24,536 | 166,246 | 93,712 |
-| Source | 1,026,824 | 43,027 | 533,822 | 236,480 |
-| Target | 1,069,045 | 48,122 | 539,928 | 245,876 |
+| Salesforce | 1,354.5 | 954.2 | 1,211.9 | 1,582.6 |
+| Orders | 669.6 | 658.9 | 656.8 | 963.1 |
+| Source | 1,937.8 | 898.9 | 1,107.5 | 1,069.8 |
+| Target | 1,530.8 | 934.9 | 1,631.5 | 1,356.2 |
 
-**For the order case**, Blood took 7.08 µs at p99 versus 66.79 µs for the Solace Java handler. Direct Jackson took 14.73 µs, which shows how much the worker design matters. Blood precomputes the output structure. Rust and Jackson build ordered output objects, and the Solace handler evaluates SpEL with a broader set of capabilities.
+For orders, native Blood recorded **669.6 events/s** in batches of 32 and **113.3 events/s** one at a time. The earlier Java-bridge figure for batches of 32 was **1,052.3 events/s**. The session layout, timing boundary and VM run changed too. The VM reported storage writes below its recommendation, and rates varied widely. Interpret this as a comparison of complete setups.
 
-**With a broker in the loop**, the order comparison narrowed from 14.19× to 1.46× in batches of 32. Blood reached 1,052 events/s and Solace Java reached 719. The [broker measurements](BENCHMARK.md#broker-results) show wide, overlapping ranges. Transport, pipe handoffs and VM scheduling contribute to elapsed time. Treat the results as measurements of these implementations on one machine. They do not predict production connector throughput.
-
-All four workers and the browser build produced byte-identical expected output for **4,096 synthetic events each**. See the [validation hashes](results/validation.csv), [raw observations](results) and [measurement method](BENCHMARK.md).
+The independent client checked **81,920 timed events** and the harness reconciled **163,840 publish confirmations**. See [single-message results, p99 latency and observed ranges](BENCHMARK.md#broker-results), [raw samples](results) and the [earlier JCSMP measurements](results/jcsmp).
 
 ## Run locally
 
-The automated setup targets **Apple Silicon macOS**. Install Xcode Command Line Tools, Python 3.11+ and JDK 25. Set `JAVA_HOME` if the JDK is outside `/opt/homebrew/opt/openjdk`. Use a short checkout path if you plan to run Lima.
+The automated build targets Apple Silicon macOS. Install Xcode Command Line Tools, Python 3.11+, pkgconf, json-c and Lima. The optional helper runs an isolated broker in a three-vCPU, 4 GiB Linux VM. Use a short checkout path for Lima’s Unix sockets. A fresh setup needs internet access to download the SDK, compiler and VM images.
 
 ```sh
 git clone https://github.com/Noptus/solace-blood-micro-integrations.git
 cd solace-blood-micro-integrations
-make bootstrap
-make build
-make showcase
-make test
-```
-
-Bootstrap installs Blood 0.0.28 and Rust 1.101.0 into `work/` and retrieves the published Solace processor libraries from a pinned image. It uses no Salesforce or Solace Cloud credentials. Network access is needed for downloads. The processor libraries, caches and broker data stay outside Git.
-
-The [showcase](scripts/showcase.py) runs four events per case. The simulated target inserts four records, ignores all four replays and applies one revision without increasing row count.
-
-**Blood only** works with a compatible Blood compiler on the path. From the repository root, run the following commands to process newline-delimited UTF-8 events.
-
-```sh
-mkdir -p work/bin
-(cd blood && blood build --release --opt=3 -o ../work/bin/transform)
-work/bin/transform examples/order/plan.json < examples/order/input.jsonl
-```
-
-**Broker demo and measurements** require Lima with Apple Virtualization support. The optional helper creates a dedicated 3-CPU, 4 GiB Linux VM with an isolated Solace PubSub+ Standard container. Its SMF port is bound to `127.0.0.1:56551`. Stop the VM after testing. Run these tasks sequentially since the demo and benchmark subscribe to `mi/>` on the same local VPN.
-
-```sh
+# With Homebrew, install any missing dependencies
+brew install pkgconf json-c lima
+make native
 make broker-up
+make native-check
 make broker-showcase
-make bench
-make broker
-make audit-rerun
 make broker-down
 ```
 
-The broker showcase consumes the actual delivered order before sending it into the target stage. It checks topic, body, user properties and correlation ID. The SQLite write is outside the broker acknowledgement and offers no atomic end-to-end delivery guarantee.
+`make native` builds `work/native/blood-mi`, `work/native/lib/libmibus.dylib` and `work/native/mi-probe`. [The SDK installer](scripts/get_c_api.py) verifies the SHA-256 of the [Solace C API download for macOS](https://products.solace.com/download/C_API_OSX). If the public download has advanced, supply the pinned archive as described by the installer. SDK files and linked binaries remain local under `work/`.
 
-**Verify the archived measurements** using Python alone. This recomputes input, plan and output digests, rates, percentiles, medians, confirmation counts and page data. Run `make bench` without Lima for the transform-only test. New measurements go to `work/rerun/`, separate from the published results.
+The [broker showcase](scripts/showcase.py) replays each case, consumes the delivered order and uses its headers and payload as the target’s input. The simulated target inserts four rows, ignores four replays and applies one revision. The SQLite write and the broker acknowledgement are separate operations.
+
+### Try a single route
+
+Start the local broker with `make broker-up`. The MI accepts `PLAN INPUT_TOPIC PORT MESSAGE_COUNT`. Run the first command in one terminal and wait for `READY`. In a second terminal at the same checkout, run the probe. It checks every delivery against the expected JSONL and prints the actual results.
 
 ```sh
-make audit
+work/native/blood-mi examples/order/plan.json bench/in/order 56551 4
 ```
 
-**Run the website** from the checked-in assets with `make serve` and open [localhost](http://127.0.0.1:8766/). Run `make web-test` with Node.js 22+ for the full WebAssembly fixture comparison. After bootstrap, `make web` rebuilds the WASI module from the [same core](blood/main.blood) with a [stdio-only entry](blood/web-entry.txt) and regenerates the data from `results/`.
+```sh
+work/native/mi-probe bench/in/order 56551 examples/order/input.jsonl examples/order/output.jsonl demo
+```
+
+The worker prints `CLOSED 4 4 4` for four publishes, four broker confirmations and four input acknowledgements. Stop the broker with `make broker-down`.
+
+This PoC targets the local default VPN at `127.0.0.1:56551`. Use the supplied fixtures or compatible persistent SDT text messages with an application message ID, string user properties, and a matching native correlation ID when a correlationId header is present. The JSON body must be an object. Envelopes must be smaller than 128 KiB and the property map must fit 8 KiB. Routes use ASCII letters, digits, hyphens and underscores within levels. Empty levels are rejected. The worker exits on errors or a 30-second wait without progress. Run one exercise at a time because the observer subscribes to `mi/>`.
+
+### Reproduce the four-worker comparison
+
+The comparison also requires JDK 25. Set `JAVA_HOME` if the JDK is outside `/opt/homebrew/opt/openjdk`. The full bootstrap adds Rust 1.101.0 and the unmodified published Solace Java processor libraries. Rust calls the same C library through its FFI. Both Java controls use the JDK foreign function API in their own JVMs. The observer remains a separate native process in every run.
+
+```sh
+make bootstrap
+make build
+make test
+make broker-up
+make broker-check
+make broker
+make broker-down
+make audit-rerun
+```
+
+New observations go under `work/rerun/`. The optional `make bench` command reruns the separate in-memory matrix. The [original transform-only measurements](BENCHMARK.md#transform-results) remain unchanged. The new results cover broker delivery.
+
+**Offline checks** · `make audit` needs Python alone. It verifies corpus digests, rates, latencies, confirmations, medians, report tables and chart data. `make web-test` also needs Node.js 22+ and checks 4,096 WebAssembly outputs against independent references. Use `make serve` to open the [local page](http://127.0.0.1:8766/). Run `make web` after full bootstrap to rebuild the WASI module from the [shared core](blood/main.blood) and the [stdio-only entry](blood/web-entry.txt).
 
 ## Mapping contract
 
@@ -116,7 +142,7 @@ Use the bundled, trusted plans and well-formed inputs. The examples require none
 ## Project map
 
 - [Blood worker](blood/main.blood), [Java workers](java/Transform.java) and [Rust worker](rust/src/main.rs)
-- [JCSMP adapter](java/BrokerLoop.java) and [local broker configuration](scripts/local-broker.sh)
+- [Native Solace C API adapter](native/bus.c) and [local broker configuration](scripts/local-broker.sh)
 - [Synthetic event generator and independent reference](scripts/corpus.py)
 - [Timing drivers](scripts/bench.py), [broker runs](scripts/broker.py) and [audit](scripts/audit.py)
 - [GitHub Pages](docs), [Blood runtime license](docs/third-party/LICENSE) and [third-party notices](docs/third-party/THIRD-PARTY-NOTICES.md)
