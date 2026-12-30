@@ -6,6 +6,8 @@ What happens when a micro-integration has to look inside an order, combine line 
 
 In the browser, choose **Transformation MI**, change a line quantity and select **Run Blood**. Send the resulting order through **Target MI** to see how the updated value reaches a Salesforce-style request. The page runs the actual Blood mapping in WebAssembly. Events stay in the browser.
 
+**Presenting offline?** [Download the standalone playground](https://github.com/Noptus/solace-blood-micro-integrations/raw/refs/heads/main/downloads/Solace-Blood-Micro-Integrations.zip), unzip it and open the HTML file in a modern browser. All four mappings, the WebAssembly runtime and the benchmark charts are included. Run `make offline` to rebuild the archive with Python.
+
 ## Four runnable examples
 
 | Micro-integration | What it does | Try it |

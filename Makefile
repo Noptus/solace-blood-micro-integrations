@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: bootstrap build test showcase bench broker-up broker-showcase broker broker-down audit audit-rerun report web web-test serve
+.PHONY: bootstrap build test showcase bench broker-up broker-showcase broker broker-down audit audit-rerun report web web-test serve offline
 
 bootstrap:
 	bash scripts/bootstrap-mac.sh
@@ -54,3 +54,6 @@ web-test:
 
 serve:
 	python3 -m http.server 8766 --bind 127.0.0.1 --directory docs
+
+offline:
+	python3 scripts/offline.py
